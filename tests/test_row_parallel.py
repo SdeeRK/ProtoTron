@@ -7,7 +7,6 @@ import pytest
 
 # 引入你的模块 (假设你的项目路径设置正确)
 from prototron.layers.nn import RowParallelLinear
-from prototron.layers.mappings import reduce_scatter_to_sequence_parallel_region
 # 为了测试脚本能直接跑，这里假设你已经把 RowParallelLinear 定义在某个地方
 # 这里直接引用你刚才写的 Class 或者 import 进来
 
@@ -137,20 +136,20 @@ def run_test_row_parallel(rank, world_size, sequence_parallel):
     ref_weight_grad_part = ref_model.weight.grad[:, start_index:end_index]
     weight_grad_error = torch.max(torch.abs(test_model.weight.grad - ref_weight_grad_part))
     print(f"Rank {rank} | Weight Grad Error: {weight_grad_error.item()}")
-    assert weight_grad_error < 1e-5, f"Weight gradient mismatched!"
+    assert weight_grad_error < 1e-5, "Weight gradient mismatched!"
 
     # 3. 验证 Bias Gradient (这是你最担心的 SP 问题)
     # test_model.bias.grad 应该是完整的，且与 ref 完全一致
     bias_grad_error = torch.max(torch.abs(test_model.bias.grad - ref_model.bias.grad))
     print(f"Rank {rank} | Bias Grad Error: {bias_grad_error.item()}")
-    assert bias_grad_error < 1e-5, f"Bias gradient mismatched! Check your hook!"
+    assert bias_grad_error < 1e-5, "Bias gradient mismatched! Check your hook!"
 
     # 4. 验证 Input Gradient
     # test Input 的梯度应该是 ref Input 梯度的切片
     ref_input_grad_part = x_input.grad[:, :, start_index:end_index]
     input_grad_error = torch.max(torch.abs(x_parallel.grad - ref_input_grad_part))
     print(f"Rank {rank} | Input Grad Error: {input_grad_error.item()}")
-    assert input_grad_error < 1e-5, f"Input gradient mismatched!"
+    assert input_grad_error < 1e-5, "Input gradient mismatched!"
 
     dist.destroy_process_group()
 

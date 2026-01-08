@@ -7,7 +7,6 @@ import torch.nn.functional as F
 from einops import rearrange, repeat
 
 from ..core.mesh import ProtoMesh
-from ..core.random import fork_rng_for_tensor_parallel
 from .flash_attn import flash_attn_scaled_dot_product_attention
 from .mappings import (
     copy_to_tensor_parallel_region,
@@ -17,6 +16,7 @@ from .mappings import (
     reduce_scatter_to_sequence_parallel_region,
     scatter_to_tensor_parallel_region,
 )
+from .random import fork_rng_for_tensor_parallel
 from .rotary import RotaryEmbedding, apply_rotary_pos_emb
 
 
