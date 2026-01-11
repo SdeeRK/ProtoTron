@@ -68,25 +68,3 @@ class ProtoMesh:
             f"Coords(pp,dp,ep,tp)={self.coords} "
             f"Shape={self.mesh_shape}>"
         )
-
-
-if __name__ == "__main__":
-    # 使用方法：torchrun --nproc_per_node=4 src/prototron/core/mesh_manager.py
-
-    # 即使有些维度是 1，代码也能完美工作
-    mesh = ProtoMesh(
-        tensor_parallel_size=2,
-        data_parallel_size=2,
-        expert_parallel_size=1,
-        pipeline_parallel_size=1,
-        device_type="cpu",
-        backend="gloo",
-    )
-
-    print(mesh)
-
-    # 验证获取 TP 组
-    tp_rank = mesh.get_local_rank("tp")
-    print(f"[Rank {dist.get_rank()}] 我在 TP 组里的排号是: {tp_rank}")
-
-    dist.destroy_process_group()

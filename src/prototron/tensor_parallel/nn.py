@@ -119,6 +119,7 @@ class RowParallelLinear(nn.Module):
             self.bias = nn.Parameter(torch.empty(self.out_features))
             if self.sequence_parallel:
                 self._register_bias_hook()
+            setattr(self.bias, 'is_tensor_parallel_duplicate', True)
         else:
             self.register_parameter("bias", None)
 
@@ -243,6 +244,8 @@ class RMSNorm(nn.Module):
         self.sequence_parallel = sequence_parallel
         self.tp_group = mesh.get_tp_group()
 
+        setattr(self.weight, 'is_tensor_parallel_duplicate', True)
+
         if self.sequence_parallel:
             self._register_grad_hook()
 
@@ -275,6 +278,7 @@ class ParallelAttention(nn.Module):
         self,
         hidden_size: int,
         num_attention_heads: int,
+        max_position_embeddings: int,
         mesh: ProtoMesh,
         num_kv_heads: Optional[int] = None,
         sequence_parallel: bool = False,
@@ -309,7 +313,7 @@ class ParallelAttention(nn.Module):
 
         self.rotary_emb = RotaryEmbedding(
             dim=self.head_dim,
-            max_position_embeddings=4096,  # 或者从 config 传进来
+            max_position_embeddings=max_position_embeddings,
         )
 
         self.query_key_value = ColumnParallelLinear(
@@ -333,13 +337,10 @@ class ParallelAttention(nn.Module):
     def forward(
         self,
         hidden_states: torch.Tensor,
-        is_causal: bool = False,
+        is_causal: bool,
     ):
-        # 如果是sequence parallel，需要 all gather输入，ColumnLinear已经帮我们做了
-        # 所以不用管直接用
         qkv = self.query_key_value(hidden_states)
 
-        # 拆分QKV
         q_dim = self.num_heads_per_partition * self.head_dim
         kv_dim = self.num_kv_heads_per_partition * self.head_dim
 
@@ -351,7 +352,6 @@ class ParallelAttention(nn.Module):
             value, "b s (h d) -> b h s d", h=self.num_kv_heads_per_partition
         )
 
-        # rope emb
         seq_len = query.shape[2]
         cos, sin = self.rotary_emb(query, seq_len=seq_len)
         query, key = apply_rotary_pos_emb(query, key, cos, sin)
@@ -374,7 +374,7 @@ class ParallelAttention(nn.Module):
         return output
 
 
-class SwiGLU(torch.nn.Module):
+class ParallelSwiGLU(torch.nn.Module):
     def __init__(
         self,
         hidden_size: int,

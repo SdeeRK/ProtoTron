@@ -179,7 +179,7 @@ class _GatherFromSequenceParallelRegion(torch.autograd.Function):
     def forward(ctx, input_, group):
         ctx.group = group
         if ctx.group.size() == 1:
-            return input_, None
+            return input_
 
         assert input_.dim() == 3, "input shape must be [B, S, H]"
         input_ = rearrange(input_, "B S H -> S B H")
@@ -232,14 +232,14 @@ class _GatherFromTensorParallelRegion(torch.autograd.Function):
     def forward(ctx, input_, group):
         ctx.group = group
         if ctx.group.size() == 1:
-            return input_, None
+            return input_
         return _gather_along_last_dim(input_, group)
 
     @staticmethod
     def backward(ctx, grad_output):
         if ctx.group.size() == 1:
             return grad_output, None
-        grad_in = _reduce_scatter_along_last_dim(grad_output.contiguous(), ctx.group)
+        grad_in = _split_along_last_dim(grad_output.contiguous(), ctx.group)
         return grad_in, None
 
 
