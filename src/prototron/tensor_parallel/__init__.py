@@ -5,6 +5,15 @@ from .nn import (
     ParallelSwiGLU,
     RowParallelLinear,
     VocabParallelEmbedding,
-    RMSNorm
+    RMSNorm,
 )
 
+__all__ = [
+    "ColumnParallelLinear",
+    "ParallelAttention",
+    "ParallelSwiGLU",
+    "RowParallelLinear",
+    "VocabParallelEmbedding",
+    "RMSNorm",
+    "vocab_parallel_cross_entropy",
+]

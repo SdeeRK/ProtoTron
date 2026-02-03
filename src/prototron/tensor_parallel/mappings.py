@@ -125,9 +125,6 @@ def reduce_scatter_to_sequence_parallel_region(
     return _ReduceScatterToSequenceParallelRegion.apply(input_, group)
 
 
-############# all reduce ############
-
-
 def _reduce(input_: Tensor, group: ProcessGroup) -> Tensor:
     assert group is not None, "group should not be None"
 

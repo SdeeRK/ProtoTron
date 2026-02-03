@@ -29,7 +29,7 @@ def fork_rng_for_tensor_parallel(mesh: ProtoMesh, base_seed: int = 1234):
     try:
         yield
     finally:
-        #恢复之前的 RNG 状态
+        # 恢复之前的 RNG 状态
         torch.set_rng_state(cpu_rng_state)
         if torch.cuda.is_available():
             torch.cuda.set_rng_state(cuda_rng_state)

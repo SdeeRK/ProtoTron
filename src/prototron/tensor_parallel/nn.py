@@ -28,6 +28,7 @@ class VocabParallelEmbedding(torch.nn.Module):
         mesh: ProtoMesh,
         sequence_parallel: bool = False,
         init_method=None,
+        dtype: torch.dtype = None,
     ):
         super().__init__()
         self.mesh = mesh
@@ -52,6 +53,7 @@ class VocabParallelEmbedding(torch.nn.Module):
             torch.empty(
                 self.num_embeddings_per_partition,
                 self.embedding_dim,
+                dtype=dtype,
             )
         )
 
@@ -97,7 +99,9 @@ class RowParallelLinear(nn.Module):
         bias: bool = True,
         input_is_parallel: bool = True,
         sequence_parallel: bool = False,
+
         init_method=None,
+        dtype: torch.dtype = None,
     ):
         super().__init__()
         self.mesh = mesh
@@ -112,14 +116,14 @@ class RowParallelLinear(nn.Module):
 
         # remember to transpose the weight to shape[out, in]
         self.weight = nn.Parameter(
-            torch.empty(self.out_features, self.input_size_per_partition)
+            torch.empty(self.out_features, self.input_size_per_partition, dtype=dtype)
         )
 
         if bias:
-            self.bias = nn.Parameter(torch.empty(self.out_features))
+            self.bias = nn.Parameter(torch.empty(self.out_features, dtype=dtype))
             if self.sequence_parallel:
                 self._register_bias_hook()
-            setattr(self.bias, 'is_tensor_parallel_duplicate', True)
+            setattr(self.bias, "is_tensor_parallel_duplicate", True)
         else:
             self.register_parameter("bias", None)
 
@@ -180,6 +184,7 @@ class ColumnParallelLinear(nn.Module):
         gather_output: bool = False,
         sequence_parallel: bool = False,
         init_method=None,
+        dtype: torch.dtype = None,
     ):
         super().__init__()
         self.mesh = mesh
@@ -194,11 +199,11 @@ class ColumnParallelLinear(nn.Module):
         self.in_features = in_features
 
         self.weight = nn.Parameter(
-            torch.empty(self.output_size_per_partition, self.in_features)
+            torch.empty(self.output_size_per_partition, self.in_features, dtype=dtype)
         )
 
         if bias:
-            self.bias = nn.Parameter(torch.empty(self.output_size_per_partition))
+            self.bias = nn.Parameter(torch.empty(self.output_size_per_partition, dtype=dtype))
         else:
             self.register_parameter("bias", None)
 
@@ -240,11 +245,11 @@ class RMSNorm(nn.Module):
     ):
         super().__init__()
         self.eps = eps
-        self.weight = nn.Parameter(torch.ones(hidden_size))
+        self.weight = nn.Parameter(torch.ones(hidden_size, dtype=torch.float32))
         self.sequence_parallel = sequence_parallel
         self.tp_group = mesh.get_tp_group()
 
-        setattr(self.weight, 'is_tensor_parallel_duplicate', True)
+        setattr(self.weight, "is_tensor_parallel_duplicate", True)
 
         if self.sequence_parallel:
             self._register_grad_hook()
@@ -261,8 +266,8 @@ class RMSNorm(nn.Module):
         """input_ shape: [B, S, H]"""
         origin_dtype = input_.dtype
         x = input_.float()
-        output = x * torch.rsqrt(torch.sum(x.pow(2), dim=-1, keepdim=True) + self.eps)
-        output = output * self.weight
+        output = x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + self.eps)
+        output = output * self.weight.float()
         return output.to(dtype=origin_dtype)
 
 
@@ -283,6 +288,7 @@ class ParallelAttention(nn.Module):
         num_kv_heads: Optional[int] = None,
         sequence_parallel: bool = False,
         use_flash_attn: bool = False,
+        dtype: torch.dtype = None,
     ):
         super().__init__()
         self.mesh = mesh
@@ -323,6 +329,8 @@ class ParallelAttention(nn.Module):
             bias=False,
             gather_output=False,
             sequence_parallel=sequence_parallel,
+            init_method=None,
+            dtype=dtype,
         )
 
         self.project = RowParallelLinear(
@@ -332,6 +340,7 @@ class ParallelAttention(nn.Module):
             bias=False,
             input_is_parallel=True,
             sequence_parallel=sequence_parallel,
+            dtype=dtype,
         )
 
     def forward(
@@ -382,6 +391,7 @@ class ParallelSwiGLU(torch.nn.Module):
         mesh: ProtoMesh,
         bias: bool = False,
         sequence_parallel: bool = False,
+        dtype: torch.dtype = None,
     ):
         super().__init__()
         self.hidden_size = hidden_size
@@ -395,6 +405,7 @@ class ParallelSwiGLU(torch.nn.Module):
             bias=bias,
             gather_output=False,
             sequence_parallel=sequence_parallel,
+            dtype=dtype,
         )
 
         self.down_proj = RowParallelLinear(
@@ -404,6 +415,7 @@ class ParallelSwiGLU(torch.nn.Module):
             bias=bias,
             input_is_parallel=True,
             sequence_parallel=sequence_parallel,
+            dtype=dtype,
         )
 
     def forward(self, input_: torch.Tensor):

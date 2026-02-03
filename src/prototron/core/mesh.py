@@ -1,3 +1,7 @@
+import os
+import atexit
+
+import torch
 import torch.distributed as dist
 from torch.distributed.device_mesh import init_device_mesh
 
@@ -6,29 +10,26 @@ class ProtoMesh:
     def __init__(
         self,
         tensor_parallel_size: int = 1,
-        expert_parallel_size: int = 1,
         data_parallel_size: int = 1,
-        pipeline_parallel_size: int = 1,
         device_type: str = "cuda",
         backend: str = "nccl",
     ):
         self.tp_size = tensor_parallel_size
-        self.ep_size = expert_parallel_size
         self.dp_size = data_parallel_size
-        self.pp_size = pipeline_parallel_size
         self.device_type = device_type
         self.backend = backend
 
+        self._set_device()
         self._init_process_group()
 
-        total_world_size = self.tp_size * self.ep_size * self.dp_size * self.pp_size
+        total_world_size = self.tp_size * self.dp_size
         assert dist.get_world_size() == total_world_size, (
             f"world_size is error,expect {total_world_size}, "
             f"get {dist.get_world_size()}"
         )
 
-        self.mesh_dim_names = ("pp", "dp", "ep", "tp")
-        self.mesh_shape = (self.pp_size, self.dp_size, self.ep_size, self.tp_size)
+        self.mesh_dim_names = ("dp", "tp")
+        self.mesh_shape = (self.dp_size, self.tp_size)
 
         self.mesh = init_device_mesh(
             device_type=device_type,
@@ -39,10 +40,34 @@ class ProtoMesh:
         self.rank = dist.get_rank()
         self.coords = self.mesh.get_coordinate()
         self.world_size = dist.get_world_size()
+        
+        atexit.register(self.cleanup)
 
     def _init_process_group(self):
-        if not dist.is_initialized():
-            dist.init_process_group(self.backend)
+        if dist.is_initialized():
+            return
+
+        rank = int(os.environ.get("RANK", "0"))
+        world_size = int(os.environ.get("WORLD_SIZE", "1"))
+
+        if "MASTER_ADDR" not in os.environ:
+            os.environ["MASTER_ADDR"] = "localhost"
+        if "MASTER_PORT" not in os.environ:
+            os.environ["MASTER_PORT"] = "29500"
+
+        dist.init_process_group(backend=self.backend, rank=rank, world_size=world_size, device_id=self.device)
+
+    def _set_device(self):
+        if self.device_type == "cuda":
+            local_rank = int(os.environ.get("LOCAL_RANK", 0))
+            torch.cuda.set_device(local_rank)
+            self._device = torch.device(f"cuda:{local_rank}")
+        else:
+            self._device = torch.device("cpu")
+
+    @property
+    def device(self):
+        return self._device
 
     def get_local_rank(self, dim: str):
         return self.mesh.get_local_rank(dim)
@@ -68,3 +93,7 @@ class ProtoMesh:
             f"Coords(pp,dp,ep,tp)={self.coords} "
             f"Shape={self.mesh_shape}>"
         )
+
+    def cleanup(self):
+        if dist.is_initialized():
+            dist.destroy_process_group()

@@ -10,6 +10,7 @@ class _VocabParallelCrossEntropy(torch.autograd.Function):
         vocab_parallel_logits: torch.Tensor,
         target: torch.Tensor,
         tp_group: dist.ProcessGroup,
+        ignore_index: int = -100,
     ):
         vocab_parallel_logits = vocab_parallel_logits.float()
         logits_max = torch.amax(vocab_parallel_logits, dim=-1)
@@ -25,8 +26,16 @@ class _VocabParallelCrossEntropy(torch.autograd.Function):
         vocab_end_index = vocab_start_index + partition_vocab_size
 
         vocab_parallel_logits = vocab_parallel_logits - logits_max.unsqueeze(-1)
-        target_mask = (target < vocab_start_index) | (target >= vocab_end_index)
-        masked_target = target.clone() - vocab_start_index
+
+        valid_mask = target != ignore_index
+
+        safe_target = target.clone()
+        safe_target[~valid_mask] = 0
+
+        target_mask = (safe_target < vocab_start_index) | (
+            safe_target >= vocab_end_index
+        )
+        masked_target = safe_target - vocab_start_index
         masked_target[target_mask] = 0
 
         logits_2d = rearrange(vocab_parallel_logits, "b s h -> (b s) h")
@@ -47,8 +56,10 @@ class _VocabParallelCrossEntropy(torch.autograd.Function):
 
         loss = torch.log(sum_exp_logits) - predicted_logits
 
+        loss = loss * valid_mask.float()
+
         softmax = exp_logits.div_(sum_exp_logits.unsqueeze(-1))
-        ctx.save_for_backward(softmax, target_mask, masked_target_1d)
+        ctx.save_for_backward(softmax, target_mask, masked_target_1d, valid_mask)
         return loss
 
     @staticmethod
@@ -56,7 +67,7 @@ class _VocabParallelCrossEntropy(torch.autograd.Function):
         ctx,
         grad_output,
     ):
-        softmax, target_mask, masked_target_1d = ctx.saved_tensors
+        softmax, target_mask, masked_target_1d, valid_mask = ctx.saved_tensors
 
         partition_vocab_size = softmax.size(-1)
         softmax_2d = softmax.view(-1, partition_vocab_size)
@@ -65,9 +76,16 @@ class _VocabParallelCrossEntropy(torch.autograd.Function):
         softmax_2d[arange_1d, masked_target_1d] -= 1 - target_mask.view(-1).float()
 
         grad_in = softmax_2d.view_as(softmax)
+
+        grad_in = grad_in * valid_mask.unsqueeze(-1)
+
         grad_in.mul_(grad_output.unsqueeze(-1))
-        return grad_in, None, None
+        return grad_in, None, None, None
 
 
-def vocab_parallel_cross_entropy(vocab_parallel_logits, target, tp_group):
-    return _VocabParallelCrossEntropy.apply(vocab_parallel_logits, target, tp_group)
+def vocab_parallel_cross_entropy(
+    vocab_parallel_logits, target, tp_group, ignore_index=-100
+):
+    return _VocabParallelCrossEntropy.apply(
+        vocab_parallel_logits, target, tp_group, ignore_index
+    )
