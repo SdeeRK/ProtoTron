@@ -158,6 +158,45 @@ Key tests include:
 - `test_shared_optimizer.py`: Validates gradient synchronization across TP ranks
 - `test_ddp_mock.py`: Verifies `OverlapBucketDDP` gradient bucketing
 
+## 📈 Verification Results
+
+To demonstrate the correctness of our TP+SP+DP implementation, here are actual training logs and inference outputs from a distributed run (TP=2).
+
+### 1. Training Convergence
+The model loss successfully decreases from **11.04** to **3.33** over 1000 micro-steps, showing correct gradient synchronization across ranks.
+
+```text
+Update 1/125 | Micro Step 8 | Loss: 11.0444 | PPL: 62592.85 | Grad: 3.99 | LR: 1.00e-05
+...
+Update 50/125 | Micro Step 400 | Loss: 5.3149 | PPL: 203.35 | Grad: 4.02 | LR: 5.00e-04
+...
+Update 125/125 | Micro Step 1000 | Loss: 3.3340 | PPL: 28.05 | Grad: 0.60 | LR: 4.61e-04
+Saving model to ./checkpoints/final_model_step_1000...
+[Save] Processing 0/76: embedding.weight (Merge Dim: 0)
+[Save] Processing 1/76: layers.0.attn_norm.weight (Merge Dim: None)
+```
+
+### 2. Inference Output
+After training, we successfully loaded the distributed checkpoints (sharded across 2 GPUs) and generated coherent text.
+
+**Command:**
+```bash
+torchrun --nproc_per_node=2 scripts/inference.py --prompt "Once upon a time"
+```
+
+**Generated Output:**
+```text
+📝 Prompt: Once upon a time
+----------------------------------------
+, there was a big girl named Lily. She loved to play with her friends. One day, she saw a big piece of water in the park. The truck was scared and said, "Thank you for you. I'll always be scared. I like my toy car. I forgive you."
+
+Lily was sad and said, "I am a little girl. I'm a bit for you too. Can I play with it."
+
+Lily was disappointed. She said,
+----------------------------------------
+```
+*Note: The model was trained on the TinyStories dataset, so the output reflects the simple vocabulary and themes of that dataset.*
+
 ## 📚 Technical Highlights
 
 ### Custom DDP Implementation
@@ -188,6 +227,10 @@ This project implements techniques from:
 - [Megatron-LM](https://github.com/NVIDIA/Megatron-LM): Efficient model-parallel training
 - [Reducing Activation Recomputation in Large Transformer Models](https://arxiv.org/abs/2205.05198): Sequence Parallelism
 - [LLaMA](https://arxiv.org/abs/2302.13971): Modern transformer architecture (RMSNorm, SwiGLU, RoPE)
+
+## 📖 Detailed Documentation
+
+For a deep dive into the mathematical principles and implementation details of Tensor Parallelism (including diagrams), please read our **[Detailed Tensor Parallelism Guide](docs/tensor_parallel.md)**.
 
 ## 🛠 Design Philosophy
 

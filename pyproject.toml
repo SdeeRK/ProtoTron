@@ -1,10 +1,10 @@
 [project]
 name = "prototron"
 version = "0.1.0"
-description = "Add your description here"
+description = "A lightweight implementation of distributed LLM training with Tensor, Sequence, and Data Parallelism"
 readme = "README.md"
 authors = [
-    { name = "Shulamith24", email = "Winging019@gmail.com" }
+    { name = "sdeerk", email = "ganzehua321@gmail.com" }
 ]
 requires-python = ">=3.10"
 dependencies = [
